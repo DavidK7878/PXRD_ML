@@ -1,0 +1,52 @@
+{
+  "llm": {
+    "anthropic_api_key": "[SET FROM ENV]",
+    "openai_api_key": "[SET FROM ENV]",
+    "primary_model": "claude-3-sonnet-20240229",
+    "secondary_model": "gpt-4-vision-preview",
+    "fallback_model": "gpt-3.5-turbo",
+    "max_requests_per_minute": 30,
+    "max_concurrent_requests": 5,
+    "max_daily_cost": 100.0,
+    "cost_tracking_enabled": true
+  },
+  "processing": {
+    "max_pdf_pages": 100,
+    "extract_images_from_pdf": true,
+    "ocr_confidence_threshold": 0.8,
+    "supported_formats": [".tif", ".tiff", ".png", ".jpg", ".jpeg"],
+    "min_image_resolution": [300, 300],
+    "max_image_size_mb": 50,
+    "artifact_detection_enabled": true,
+    "blur_detection_threshold": 100.0,
+    "noise_detection_enabled": true
+  },
+  "analysis": {
+    "min_peak_height": 0.05,
+    "min_peak_distance": 5,
+    "peak_width_range": [1, 50],
+    "angle_range_2theta": [5.0, 80.0],
+    "intensity_normalization": "max",
+    "min_data_points": 100,
+    "max_noise_ratio": 0.3,
+    "required_peak_count": [3, 200]
+  },
+  "validation": {
+    "auto_approve_confidence": 0.95,
+    "require_review_confidence": 0.7,
+    "reject_below_confidence": 0.3,
+    "require_peer_review": false,
+    "max_review_time_hours": 24,
+    "escalation_enabled": true
+  },
+  "workflow": {
+    "batch_processing": false,
+    "parallel_processing": true,
+    "max_workers": 4,
+    "save_intermediate_results": true,
+    "checkpoint_frequency": 10,
+    "max_retries": 3,
+    "retry_delay_seconds": 30,
+    "continue_on_error": false
+  }
+}
