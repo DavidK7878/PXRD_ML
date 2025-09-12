@@ -16,19 +16,46 @@ from PIL import Image
 import io
 
 class VLMPXRDAnalyzer:
-    def __init__(self):
+    def __init__(self, anthropic_api_key=None, openai_api_key=None):
         load_env_file()
-        self.anthropic_key = os.environ.get('ANTHROPIC_API_KEY')
-        self.openai_key = os.environ.get('OPENAI_API_KEY')
+        
+        # Try to get API keys from multiple sources in order of preference:
+        # 1. Direct parameter
+        # 2. Environment variable
+        # 3. Hardcoded fallback (you can add your keys here)
+        self.anthropic_key = (
+            anthropic_api_key or 
+            os.environ.get('ANTHROPIC_API_KEY') or
+            None  # Add your Anthropic API key here if needed: "sk-ant-..."
+        )
+        
+        self.openai_key = (
+            openai_api_key or 
+            os.environ.get('OPENAI_API_KEY') or
+            None  # Add your OpenAI API key here if needed: "sk-proj-..."
+        )
         
         # Initialize clients with latest vision models
-        if self.anthropic_key:
+        self.claude_client = None
+        self.openai_client = None
+        
+        if self.anthropic_key and self.anthropic_key != "your_anthropic_api_key_here":
             self.claude_client = anthropic.Anthropic(api_key=self.anthropic_key)
             self.claude_model = "claude-3-5-sonnet-20241022"
+            print("✅ Anthropic/Claude client initialized")
             
-        if self.openai_key:
+        if self.openai_key and self.openai_key != "your_openai_api_key_here":
             self.openai_client = openai.OpenAI(api_key=self.openai_key)
             self.gpt_vision_model = "gpt-4o"  # Latest GPT-4 with vision
+            print("✅ OpenAI client initialized")
+            
+        # Show status
+        if not self.claude_client and not self.openai_client:
+            print("\n❌ No API keys configured!")
+            print("To use this analyzer, you need to add your API keys:")
+            print("1. Edit the .env file and add your keys")
+            print("2. Or pass keys directly: VLMPXRDAnalyzer(anthropic_api_key='sk-ant-...', openai_api_key='sk-proj-...')")
+            print("3. Or edit this file and add keys in the __init__ method\n")
     
     def extract_images_from_pdf(self, pdf_path):
         """Extract all images from PDF, especially PXRD pattern figures"""
@@ -123,27 +150,61 @@ Respond in JSON format:
 }"""
 
             try:
-                # Use GPT-4 Vision for classification
-                response = await asyncio.to_thread(
-                    self.openai_client.chat.completions.create,
-                    model=self.gpt_vision_model,
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": classification_prompt},
-                                {
-                                    "type": "image_url",
-                                    "image_url": {"url": f"data:image/png;base64,{img['base64']}"}
-                                }
-                            ]
-                        }
-                    ],
-                    max_tokens=500,
-                    temperature=0.1
-                )
+                classification = None
                 
-                classification = response.choices[0].message.content
+                # Try OpenAI first, fallback to Claude
+                if self.openai_client:
+                    # Use GPT-4 Vision for classification
+                    response = await asyncio.to_thread(
+                        self.openai_client.chat.completions.create,
+                        model=self.gpt_vision_model,
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": classification_prompt},
+                                    {
+                                        "type": "image_url",
+                                        "image_url": {"url": f"data:image/png;base64,{img['base64']}"}
+                                    }
+                                ]
+                            }
+                        ],
+                        max_tokens=500,
+                        temperature=0.1
+                    )
+                    classification = response.choices[0].message.content
+                    
+                elif self.claude_client:
+                    # Fallback to Claude for classification
+                    print(f"  🔄 Using Claude for classification (OpenAI not available)")
+                    message = await asyncio.to_thread(
+                        self.claude_client.messages.create,
+                        model=self.claude_model,
+                        max_tokens=500,
+                        temperature=0.1,
+                        messages=[
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": classification_prompt},
+                                    {
+                                        "type": "image",
+                                        "source": {
+                                            "type": "base64",
+                                            "media_type": "image/png",
+                                            "data": img['base64']
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    )
+                    classification = message.content[0].text
+                    
+                else:
+                    print(f"  ⚠️ No API keys available, skipping classification")
+                    continue
                 
                 try:
                     class_data = json.loads(classification)
@@ -226,6 +287,11 @@ Be extremely quantitative. For example:
 Extract ALL numerical data visible in the image."""
 
         try:
+            # Check if Claude client is available
+            if not self.claude_client:
+                print(f"  ❌ Claude API key not available, cannot analyze PXRD pattern")
+                return None
+                
             # Use Claude Vision for detailed analysis
             message = await asyncio.to_thread(
                 self.claude_client.messages.create,
@@ -338,6 +404,8 @@ Extract ALL numerical data visible in the image."""
 
 def main():
     """Main function"""
+    import sys
+    
     print("🔬 VLM PXRD PATTERN ANALYZER")
     print("Extracts and analyzes actual PXRD pattern images using Vision AI")
     print("=" * 70)
@@ -346,6 +414,23 @@ def main():
     script_dir = Path(__file__).parent
     os.chdir(script_dir)
     
+    # Check for API keys as command line arguments
+    anthropic_key = None
+    openai_key = None
+    
+    if len(sys.argv) > 1:
+        for arg in sys.argv[1:]:
+            if arg.startswith('--anthropic='):
+                anthropic_key = arg.split('=', 1)[1]
+            elif arg.startswith('--openai='):
+                openai_key = arg.split('=', 1)[1]
+            elif arg in ['--help', '-h']:
+                print("\nUsage:")
+                print("python vlm_pxrd_analyzer.py [--anthropic=sk-ant-...] [--openai=sk-proj-...]")
+                print("\nOr edit the .env file with your API keys")
+                print("Or add keys directly in the VLMPXRDAnalyzer.__init__ method")
+                return
+    
     # Analyze PXRD1.pdf
     pdf_path = Path("data/input/PXRD1.pdf")
     
@@ -353,7 +438,7 @@ def main():
         print(f"❌ PDF not found: {pdf_path}")
         return
     
-    analyzer = VLMPXRDAnalyzer()
+    analyzer = VLMPXRDAnalyzer(anthropic_api_key=anthropic_key, openai_api_key=openai_key)
     asyncio.run(analyzer.analyze_pdf_pxrd_images(pdf_path))
 
 if __name__ == "__main__":
